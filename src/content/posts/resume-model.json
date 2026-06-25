@@ -1,0 +1,153 @@
+{
+  "id": "resume-model",
+  "status": "published",
+  "title": "How the resume extraction model works",
+  "subtitle": "The small ML model behind skillbrew.ai’s résumé shortlisting, analysis and ranking — built from scratch, runs on CPU at lakhs scale, and never calls an LLM.",
+  "category": "AI / ML",
+  "tags": ["resume parsing", "resume extraction", "BiLSTM-CRF", "NER", "ATS scoring", "skillbrew"],
+  "keywords": ["resume parsing model", "resume extraction model", "resume shortlisting without LLM", "ATS scoring model", "resume NER", "BiLSTM-CRF resume parser", "resume ranking model", "CPU resume parser", "named entity recognition resume", "resume to structured data", "small ML model resume", "skillbrew resume model"],
+  "author": { "name": "ProfileEngine", "initials": "PE", "role": "Extraction Team" },
+  "publishedAt": "2026-06-20",
+  "readingMins": 9,
+  "dispatch": "002",
+  "nav": { "prevId": "p0", "nextId": "voice-context-harness" },
+
+  "blocks": [
+    { "type": "paragraph", "dropcap": true, "text": "It reads a resume one word at a time, highlights each word with a category — skill, job title, company, date — and a proofreader checks the highlighting makes sense. Plain code then collects the highlights into a clean, structured record. The algorithm is a character-aware BiLSTM-CRF. Here is the whole machine, stage by stage." },
+
+    { "type": "paragraph", "text": "This is the extraction model behind [skillbrew.ai](https://skillbrew.ai) — the part of its résumé shortlisting and ranking that turns a messy résumé into structured data without a single LLM call. The bet is simple: the recurring work of hiring should run on small, fast models, not an API you pay for on every request." },
+
+    { "type": "trace" },
+
+    { "type": "quote", "eyebrow": "THE RULE", "text": "Only one stage is a trained model. Everything around it is plain, fast code you can read and trust." },
+
+    { "type": "deflist", "eyebrow": "IN PLAIN WORDS", "title": "The terms, defined", "items": [
+      { "term": "BiLSTM-CRF", "desc": "The model’s full name. The BiLSTM reads the words; the CRF checks the labels make sense as a sequence. Together they tag every word in a résumé." },
+      { "term": "BIO tags (B- / I- / O)", "desc": "How each word is labelled: B- begins a thing, I- continues the same thing (so “Marketing Manager” is B-TITLE then I-TITLE), and O is outside — nothing we want to keep." },
+      { "term": "Span", "desc": "A run of one or more words that form a single thing — one job title, one company name, one date range." },
+      { "term": "Character-aware", "desc": "The model also looks at the letters inside a word, so it can spot a skill it has never seen before — anything ending in SQL, JS or ++ tends to be a tech skill." },
+      { "term": "NER (named-entity recognition)", "desc": "The task itself: finding and labelling the entities — skills, titles, companies, dates — inside free-form text." },
+      { "term": "ATS (applicant tracking system)", "desc": "The software recruiters use to store and filter résumés. “ATS scoring” is how well a résumé matches the criteria it checks." },
+      { "term": "ESCO", "desc": "A standard European catalogue of skills and occupations. Mapping raw skills onto it is a separate, later stage — deliberately kept out of this model." },
+      { "term": "“FIELDS 0 / 4” (top-right of the diagram)", "desc": "A live counter. The model fills four structured fields — title, company, dates, skill — so it climbs from 0/4 to 4/4 as they are extracted." }
+    ] },
+
+    { "type": "deflist", "eyebrow": "FIT", "title": "Why this fits the goal", "items": [
+      { "term": "Lightweight at lakhs scale", "desc": "~2–8M parameters; runs on CPU in milliseconds — no GPU, no API, no per-resume cost." },
+      { "term": "Train from scratch", "desc": "BiLSTM-CRF is built to train from scratch; character-awareness partly makes up for having no pretrained base." },
+      { "term": "Learns from limited data", "desc": "Best accuracy-per-example of the from-scratch options — a from-scratch Transformer would need far more data." },
+      { "term": "Structured, trustworthy output", "desc": "The model only emits highlights; deterministic code assembles them and a validation gate guarantees a valid shape." }
+    ] },
+
+    { "type": "callout", "eyebrow": "HONEST TRADE-OFF", "text": "The single biggest accuracy booster in this field is a pretrained base — which we ruled out on purpose. Within “train from scratch,” BiLSTM-CRF with character features is the optimum, and those features close some of the gap. If v0 underperforms, the fix is more labelled resumes — cheap to make — not a new algorithm." },
+
+    { "type": "stats", "items": [
+      { "value": "2–8M", "label": "PARAMETERS, CPU-ONLY" },
+      { "value": "~96%", "label": "SPANS ALIGNED CLEANLY" },
+      { "value": "0", "label": "GPU / API CALLS AT RUNTIME" }
+    ] },
+
+    { "type": "heading", "level": 2, "text": "Built for skillbrew.ai" },
+    { "type": "paragraph", "text": "This model powers [skillbrew.ai](https://skillbrew.ai), an AI hiring platform — specifically its résumé shortlisting, analysis and ranking. Skillbrew’s position is that the recurring, high-volume parts of recruiting shouldn’t depend on a large language model on every request. Parsing a résumé, matching it to a job description, scoring it against ATS criteria, then ranking the shortlist — these run constantly, so they run on small, purpose-built models like this one. It is built by the team at [brudite.com](https://brudite.com)." },
+
+    { "type": "heading", "level": 2, "text": "Why a small model beats an LLM here" },
+    { "type": "paragraph", "text": "An LLM call is slow, costs money every time, and gives a slightly different answer on every run. For a feature a recruiter triggers hundreds of times a day, that is the wrong trade. A 2–8M-parameter pipeline does the structured extraction deterministically on CPU in milliseconds — no GPU, no external LLM calls at runtime, no per-résumé bill. The LLM, if used at all, is kept for rare, genuinely open-ended questions — never the recurring ones." },
+
+    { "type": "callout", "eyebrow": "THE FEEDBACK LOOP", "text": "The model improves the more it is used — without anyone doing extra work. After a résumé is analysed, the structured data is shown to the recruiter as part of the normal flow. If a field looks wrong, they correct it inline — something they would do anyway. Those corrections are captured as labelled data and feed the next training round. Human-in-the-loop, invisibly: no annotation team, no separate labelling step, and every version ships a little sharper than the last." },
+
+    { "type": "deflist", "eyebrow": "ON SMALL MODELS", "title": "What skillbrew runs without LLMs", "items": [
+      { "term": "Résumé analysing", "desc": "Structured extraction of skills, titles, companies and dates — this model." },
+      { "term": "Résumé ↔ JD categorising", "desc": "Matching a candidate against the requirements in a job description." },
+      { "term": "ATS scoring", "desc": "Scoring a résumé against the criteria an applicant-tracking system checks." },
+      { "term": "Shortlisting & ranking", "desc": "Ordering candidates so the strongest matches surface first." }
+    ] },
+
+    { "type": "refs", "eyebrow": "BUILT FOR", "items": [
+      { "label": "skillbrew.ai", "href": "https://skillbrew.ai", "desc": "AI résumé shortlisting, analysis & ranking — without LLM calls." },
+      { "label": "brudite.com", "href": "https://brudite.com", "desc": "The team behind it." }
+    ] }
+  ],
+
+  "trace": {
+    "metric": { "label": "FIELDS", "display": "0 / 4", "from": 0, "template": "{v} / 4" },
+    "cameraEnd": { "at": { "x": 1040, "y": 340 }, "scale": 0.3 },
+    "scene": {
+      "width": 2080,
+      "height": 640,
+      "nodes": [
+        { "id": "resume", "kind": "input", "tag": "INPUT", "label": "RESUME", "sub": "raw, messy text", "x": 60, "y": 240, "w": 170, "h": 120 },
+        { "id": "seg", "kind": "plain", "tag": "STAGE 01 / CODE", "label": "SEGMENTER", "sub": "find sections", "x": 300, "y": 250, "w": 150, "h": 100 },
+        { "id": "model", "kind": "accent-xl", "tag": "STAGE 02 / THE MODEL", "label": "BiLSTM-CRF", "x": 560, "y": 150, "w": 360, "h": 300,
+          "subs": [
+            { "id": "bilstm", "label": "BiLSTM", "note": "read both ways", "arrows": true },
+            { "id": "char", "label": "CHAR-AWARE", "note": "reads letters" },
+            { "id": "crf", "label": "CRF", "note": "proofreads the sequence" }
+          ] },
+        { "id": "asm", "kind": "plain", "tag": "STAGE 03 / CODE", "label": "ASSEMBLER", "sub": "group spans", "x": 1000, "y": 250, "w": 160, "h": 100 },
+        { "id": "val", "kind": "plain", "tag": "CODE", "label": "VALIDATION", "sub": "schema gate", "x": 1230, "y": 250, "w": 160, "h": 100 },
+        { "id": "record", "kind": "record", "tag": "OUTPUT", "label": "STRUCTURED RECORD", "x": 1480, "y": 215, "w": 230, "h": 170,
+          "fields": ["title: Marketing Manager", "company: Acme", "dates: 2019–2021", "skill: Python"] },
+        { "id": "review", "kind": "input", "tag": "HUMAN-IN-LOOP", "label": "RECRUITER", "sub": "reviews & edits", "x": 1800, "y": 240, "w": 180, "h": 120 }
+      ],
+      "wires": [
+        { "id": "w1", "from": "resume", "to": "seg" },
+        { "id": "w2", "from": "seg", "to": "model" },
+        { "id": "w3", "from": "model", "to": "asm" },
+        { "id": "w4", "from": "asm", "to": "val" },
+        { "id": "w5", "from": "val", "to": "record" },
+        { "id": "w6", "from": "record", "to": "review" },
+        { "id": "w7", "from": "review", "to": "model", "kind": "feedback" }
+      ],
+      "chips": [
+        { "text": "Marketing", "tag": "B-TITLE", "kind": "ink" },
+        { "text": "Manager", "tag": "I-TITLE", "kind": "ink" },
+        { "text": "Acme", "tag": "B-COMPANY", "kind": "dashed" },
+        { "text": "Python", "tag": "B-SKILL", "kind": "accent" },
+        { "text": "2019", "tag": "B-DATE", "kind": "accent-text" }
+      ],
+      "chipsBox": { "x": 540, "y": 476, "w": 400 }
+    },
+    "steps": [
+      { "num": "01", "node": "INPUT / RESUME", "title": "A raw resume comes in",
+        "detail": "Real resumes are messy — typos, OCR garbage, odd spacing, rare skills. The model has to survive all of it, so nothing is cleaned away first. The raw text enters the pipeline exactly as received.",
+        "camera": { "focus": "resume", "scale": 0.92 }, "activeLabel": "RESUME IN",
+        "beats": [ { "fx": "pulse", "node": "resume" }, { "fx": "packet", "from": "resume", "to": "seg", "color": "req" } ] },
+      { "num": "02", "node": "STAGE 01 / SEGMENTER", "title": "Plain code finds the sections",
+        "detail": "Before any model runs, deterministic code splits the document into regions — experience, skills, education. This is fast, readable, and free. It hands the model smaller, cleaner chunks to label.",
+        "camera": { "focus": "seg", "scale": 1.0 }, "activeLabel": "SEGMENTER",
+        "beats": [ { "fx": "pulse", "node": "seg" }, { "fx": "packet", "from": "seg", "to": "model", "color": "req" } ] },
+      { "num": "03", "node": "STAGE 02 / THE MODEL", "title": "The highlighter reads every word",
+        "detail": "This is the only trained part. It walks the text one word at a time and tags each one: B- marks the beginning of a thing, I- a word inside the same thing (so “Marketing Manager” stays together), and O means it is nothing we want. The name has three jobs — zoom in.",
+        "camera": { "focus": "model", "scale": 0.62 }, "activeLabel": "THE MODEL",
+        "beats": [ { "fx": "chips" } ] },
+      { "num": "04", "node": "INSIDE / BiLSTM", "title": "It reads both directions at once",
+        "detail": "For each word the model looks at the words before and after it. “Manager” is confidently a job title only because it saw “Marketing” before and a company name after. Reading both ways means context, not blind word-by-word guesses.",
+        "camera": { "focus": "sub:bilstm", "scale": 1.3 }, "activeLabel": "BiLSTM",
+        "beats": [ { "fx": "highlight", "sub": "bilstm" } ] },
+      { "num": "05", "node": "INSIDE / CHARACTER-AWARE", "title": "It also reads the letters inside",
+        "detail": "Most models only recognise words they have seen. By also looking at a word’s letters, this one spots skills it has never met — it learns that tokens ending in SQL, JS or ++ tend to be tech skills. This is what makes it robust to messy, real data.",
+        "camera": { "focus": "sub:char", "scale": 1.3 }, "activeLabel": "CHAR-AWARE",
+        "beats": [ { "fx": "highlight", "sub": "char" } ] },
+      { "num": "06", "node": "INSIDE / CRF", "title": "A proofreader picks the best whole sequence",
+        "detail": "Guessing each word independently produces nonsense — an “inside-a-company” tag with no “start-of-company” before it. The CRF layer reads the whole sentence of guesses at once and chooses the best legal combination. It reliably raises accuracy over a plain classifier.",
+        "camera": { "focus": "sub:crf", "scale": 1.3 }, "activeLabel": "CRF",
+        "beats": [ { "fx": "highlight", "sub": "crf" } ] },
+      { "num": "07", "node": "STAGE 03 / ASSEMBLE + GATE", "title": "Code turns highlights into a record",
+        "detail": "Deterministic code groups the tagged spans, parses dates, and a validation gate guarantees the output matches the schema. The model only ever emits highlights — the structure is assembled and checked by code you can trust.",
+        "camera": { "at": { "x": 1195, "y": 300 }, "scale": 0.78 }, "activeLabel": "ASSEMBLE + GATE",
+        "beats": [ { "fx": "packet", "from": "model", "to": "asm", "color": "res" }, { "fx": "pulse", "node": "asm" }, { "fx": "fields" }, { "fx": "metric", "to": 4 }, { "fx": "packet", "from": "asm", "to": "val", "color": "res" }, { "fx": "pulse", "node": "val" } ] },
+      { "num": "08", "node": "OUTPUT / RECORD", "title": "Structured data comes out",
+        "detail": "Out the other side: this skill, that job from 2019 to 2021 — a clean, schema-checked record. Turning skills into ESCO categories and inferring proficiency is a separate, later stage, deliberately kept out of this model.",
+        "camera": { "focus": "record", "scale": 0.92 }, "activeLabel": "RECORD OUT",
+        "beats": [ { "fx": "packet", "from": "val", "to": "record", "color": "res" } ] },
+      { "num": "09", "node": "HUMAN-IN-LOOP / REVIEW", "title": "The recruiter sees it — and fixes what’s wrong",
+        "detail": "The analysed résumé is shown to the recruiter as a normal part of the flow. If a title was mislabelled or a skill missed, they edit it inline — the same quick check they’d do anyway. No extra step, no annotation tool, no sense that they’re training anything.",
+        "camera": { "focus": "review", "scale": 0.92 }, "activeLabel": "RECRUITER",
+        "beats": [ { "fx": "packet", "from": "record", "to": "review", "color": "res" }, { "fx": "pulse", "node": "review" } ] },
+      { "num": "10", "node": "TRAINING / FEEDBACK LOOP", "title": "Those edits train the next model",
+        "detail": "Every correction becomes a labelled example that flows back — invisibly — into the next training round. The model sharpens with use, the recruiters never see a labelling task, and the loop never calls an LLM to do it.",
+        "camera": { "at": { "x": 1060, "y": 380 }, "scale": 0.4 }, "activeLabel": "FEEDBACK LOOP",
+        "beats": [ { "fx": "wire", "id": "w7" }, { "fx": "pulse", "node": "model" } ] }
+    ]
+  }
+}

@@ -1,0 +1,67 @@
+{
+  "id": "p0",
+  "status": "published",
+  "title": "Cutting p99 latency by 60% with edge caching",
+  "subtitle": "A 900 ms tail became 340 ms without touching the database.",
+  "category": "Engineering",
+  "tags": ["edge caching", "p99 latency", "tail latency", "performance"],
+  "keywords": ["edge caching", "cut p99 latency", "reduce tail latency", "stale-while-revalidate", "cache hit rate", "cache key normalization", "CDN edge cache", "latency optimization", "reduce database load", "scale without schema changes"],
+  "author": { "name": "Chen Kora", "initials": "CK", "role": "Platform Engineering" },
+  "publishedAt": "2026-06-01",
+  "readingMins": 8,
+  "dispatch": "001",
+  "nav": { "nextId": "resume-model" },
+
+  "blocks": [
+    { "type": "trace" },
+    { "type": "quote", "eyebrow": "THE RULE", "text": "Cache the answer, never the question. The fastest query is the one that never reaches your database." },
+    { "type": "stats", "items": [
+      { "value": "900→340", "label": "P99 MS, UNDER PEAK" },
+      { "value": "0", "label": "DB SCHEMA CHANGES" },
+      { "value": "94%", "label": "EDGE HIT RATE" }
+    ] }
+  ],
+
+  "trace": {
+    "metric": { "label": "P99", "display": "900ms", "from": 900, "template": "{v}ms" },
+    "scene": {
+      "width": 1440,
+      "height": 600,
+      "nodes": [
+        { "id": "client", "kind": "plain", "tag": "NODE 01", "label": "CLIENT", "sub": "issues request", "x": 120, "y": 230, "w": 160, "h": 140 },
+        { "id": "edge", "kind": "accent", "tag": "NODE 02", "label": "EDGE\nCACHE", "sub": "stale-while-revalidate", "x": 590, "y": 195, "w": 260, "h": 210 },
+        { "id": "origin", "kind": "plain", "tag": "NODE 03", "label": "ORIGIN", "sub": "+ database", "x": 1130, "y": 225, "w": 200, "h": 150 }
+      ],
+      "wires": [
+        { "id": "a", "from": "client", "to": "edge" },
+        { "id": "b", "from": "edge", "to": "origin" }
+      ],
+      "labels": [
+        { "id": "miss", "text": "! CACHE MISS", "x": 628, "y": 150, "color": "var(--ink)", "rotate": -5 },
+        { "id": "hit", "text": "✓ CACHE HIT", "x": 636, "y": 430, "color": "var(--accent-text)", "rotate": -4 }
+      ]
+    },
+    "steps": [
+      { "num": "01", "node": "NODE 01 / CLIENT", "title": "Where every trace begins",
+        "detail": "Averages lie. Our p50 looked healthy near 120 ms, but the slowest 1% — the p99 — sat close to 900 ms under load. Those are the requests a user actually remembers. Every one of them starts here at the client, and we instrument all of them.",
+        "camera": { "focus": "client", "scale": 0.82 }, "activeLabel": "CLIENT",
+        "beats": [ { "fx": "wire", "id": "a" }, { "fx": "packet", "from": "client", "to": "edge", "color": "req" }, { "fx": "label", "id": "miss", "show": true }, { "fx": "pulse", "node": "edge" } ] },
+      { "num": "02", "node": "NODE 02 / EDGE CACHE", "title": "The edge is the first line of defense",
+        "detail": "The edge sits closest to the user. Our biggest win was stale-while-revalidate: serve a slightly stale response instantly, then refresh it in the background. But on a cold key, the very first request finds nothing — a MISS — and has to keep going.",
+        "camera": { "focus": "edge", "scale": 0.8 }, "activeLabel": "EDGE CACHE",
+        "beats": [ { "fx": "wire", "id": "b" }, { "fx": "packet", "from": "edge", "to": "origin", "color": "req" }, { "fx": "pulse", "node": "origin" } ] },
+      { "num": "03", "node": "NODE 03 / ORIGIN + DB", "title": "The expensive path, laid bare",
+        "detail": "A miss falls all the way through to the origin and its database: the slow query, the cold connection, the work we are trying to avoid repeating. This round trip is the 900 ms tail. The goal is never to take it twice for the same answer.",
+        "camera": { "focus": "origin", "scale": 0.8 }, "activeLabel": "ORIGIN + DB",
+        "beats": [ { "fx": "packet", "from": "origin", "to": "edge", "color": "res" }, { "fx": "label", "id": "miss", "show": false } ] },
+      { "num": "04", "node": "RETURN / CACHE FILL", "title": "It heals on the way back",
+        "detail": "The origin’s response flows back through the edge, which stores it under a normalized key — collapsing a hundred URL variations into one entry. We deliberately never cache anything personalized. That single rule is what kept the wins honest.",
+        "camera": { "focus": "edge", "scale": 0.84 }, "activeLabel": "CACHE FILL",
+        "beats": [ { "fx": "packet", "from": "edge", "to": "client", "color": "res" } ] },
+      { "num": "05", "node": "RESULT / CACHE HIT", "title": "And the tail collapses",
+        "detail": "The very next request never reaches the origin. It returns straight from the edge — a HIT. p99 drops from 900 ms to 340 ms under peak load, with zero database schema changes and a 94% edge hit rate.",
+        "camera": { "focus": "all", "scale": 0.46 }, "activeLabel": "CACHE HIT",
+        "beats": [ { "fx": "packet", "from": "client", "to": "edge", "color": "hit" }, { "fx": "label", "id": "hit", "show": true }, { "fx": "metric", "to": 340 } ] }
+    ]
+  }
+}

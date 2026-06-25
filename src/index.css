@@ -1,0 +1,105 @@
+*{ box-sizing:border-box; }
+
+:root{
+  /* fonts */
+  --d:'Archivo','Space Grotesk',sans-serif;
+  --m:'JetBrains Mono',monospace;
+  --b:'Space Grotesk',sans-serif;
+  --h:'Archivo','Space Grotesk',sans-serif;
+  --font-display:'JetBrains Mono',monospace;
+
+  /* easing tokens — strong custom curves (built-ins are too weak) */
+  --ease-out:cubic-bezier(0.23,1,0.32,1);
+  --ease-in-out:cubic-bezier(0.77,0,0.175,1);
+  --ease-drawer:cubic-bezier(0.32,0.72,0,1);
+
+  /* accent + base */
+  --accent:#ffd84d; --accent-text:#ffd84d; --accent-ink:#1b1705;
+  --bg:#0b0b0d; --bg2:#0e0e11; --ink:#f4f4f6; --muted:#9a9aa3; --faint:#62626c;
+
+  /* lines / texture */
+  --line:rgba(255,255,255,.14); --hair:rgba(255,255,255,.08); --dot:rgba(255,255,255,.06);
+  --frame:rgba(255,255,255,.08); --panel:rgba(255,255,255,.025); --halftone:rgba(255,255,255,.14);
+
+  /* sphere stage */
+  --spot:rgba(255,255,255,.06); --aglow:rgba(255,216,77,.08); --corner:rgba(255,255,255,.32);
+  --tick:rgba(255,255,255,.22); --hairline:rgba(255,255,255,.2);
+  --card-bg:rgba(15,15,19,.84); --card-bd:rgba(255,255,255,.12); --card-hbg:rgba(28,25,12,.92);
+  --card-sh:0 18px 42px -26px rgba(0,0,0,.9); --card-hsh:0 26px 54px -22px rgba(255,216,77,.4);
+  --panel-bg:rgba(13,13,17,.93); --panel-bd:rgba(255,255,255,.14); --panel-sh:0 44px 90px -30px rgba(0,0,0,.9);
+  --lat-ink:#cfcfd6; --vignette:inset 0 0 240px 70px rgba(11,11,13,.9);
+
+  /* landing */
+  --card:rgba(255,255,255,.025); --card-h:rgba(255,255,255,.05);
+  --nav:rgba(11,11,13,.72); --glow:rgba(255,216,77,.1);
+}
+
+:root[data-theme="light"]{
+  --accent:#ffd23d; --accent-text:#8a6a00; --accent-ink:#1b1705;
+  --bg:#f3f2ee; --bg2:#ecebe5; --ink:#17171b; --muted:#5e5e66; --faint:#9a9aa2;
+
+  --line:rgba(0,0,0,.2); --hair:rgba(0,0,0,.1); --dot:rgba(0,0,0,.08);
+  --frame:rgba(0,0,0,.1); --panel:rgba(255,255,255,.6); --halftone:rgba(0,0,0,.16);
+
+  --spot:rgba(255,255,255,.75); --aglow:rgba(255,200,40,.2); --corner:rgba(0,0,0,.3);
+  --tick:rgba(0,0,0,.26); --hairline:rgba(0,0,0,.18);
+  --card-bg:rgba(255,255,255,.94); --card-bd:rgba(0,0,0,.1); --card-hbg:#fffdf0;
+  --card-sh:0 18px 40px -26px rgba(0,0,0,.28); --card-hsh:0 26px 54px -22px rgba(205,165,25,.55);
+  --panel-bg:rgba(255,255,255,.96); --panel-bd:rgba(0,0,0,.12); --panel-sh:0 40px 90px -34px rgba(0,0,0,.4);
+  --lat-ink:#3a3a42; --vignette:inset 0 0 220px 80px rgba(0,0,0,.05);
+
+  --card:rgba(255,255,255,.7); --card-h:#ffffff;
+  --nav:rgba(243,242,238,.78); --glow:rgba(255,200,40,.22);
+}
+
+html{ scroll-behavior:smooth; }
+html,body{ margin:0; background:var(--bg); color:var(--ink); transition:background-color .45s var(--ease-out), color .35s var(--ease-out); }
+body{ font-family:var(--b); -webkit-font-smoothing:antialiased; overflow-x:hidden; }
+#root{ min-height:100vh; }
+::selection{ background:var(--accent); color:var(--accent-ink); }
+a{ color:inherit; text-decoration:none; }
+
+/* keyboard focus — visible accent ring on any interactive element (not on mouse click) */
+:focus-visible{ outline:2px solid var(--accent); outline-offset:3px; }
+:focus:not(:focus-visible){ outline:none; }
+
+/* anchor jumps clear the fixed header */
+section[id]{ scroll-margin-top:84px; }
+
+/* visually hidden but available to screen readers + crawlers (SEO headings) */
+.sr-only{ position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0; }
+
+/* press feedback — any pressable element feels like it heard the tap */
+.press{ transition:transform 160ms var(--ease-out); }
+.press:active{ transform:scale(0.97); }
+
+/* theme toggle: melt colours during the switch, then stop paying the cost */
+:root[data-theming] *,
+:root[data-theming] *::before,
+:root[data-theming] *::after{
+  transition:background-color .4s var(--ease-out), border-color .4s var(--ease-out),
+             color .35s var(--ease-out), box-shadow .4s var(--ease-out) !important;
+}
+
+/* hover helpers — gated so touch taps don't get stuck in :hover */
+.hov{ transition:background .3s var(--ease-out), border-color .3s var(--ease-out), box-shadow .3s var(--ease-out), color .3s var(--ease-out), transform .3s var(--ease-out); }
+@media (hover:hover) and (pointer:fine){
+  .svc-card:hover{ background:var(--card-h); border-color:var(--accent); }
+  .post-row:hover{ transform:translateX(8px); background:var(--card); }
+  .foot-link:hover{ color:var(--accent-text); }
+  .sphere-card:hover{ border-color:var(--accent) !important; background:var(--card-hbg) !important; box-shadow:var(--card-hsh) !important; }
+}
+
+@keyframes blink{ 0%,100%{ opacity:1 } 50%{ opacity:.25 } }
+@keyframes hintpulse{ 0%,100%{ opacity:.5 } 50%{ opacity:.9 } }
+@keyframes barin{ from{ opacity:0; transform:translate(-50%,18px) } to{ opacity:1; transform:translate(-50%,0) } }
+@keyframes floatup{ from{ opacity:0; transform:translateY(14px) } to{ opacity:1; transform:translateY(0) } }
+@keyframes riseC{ from{ opacity:0; transform:translateX(-50%) translateY(14px) } to{ opacity:1; transform:translateX(-50%) translateY(0) } }
+@keyframes marq{ to{ transform:translateX(-50%) } }
+
+/* Reduced motion: keep meaning (colour/opacity), drop movement.
+   The scroll-camera diagram is user-driven so it stays; decorative loops stop. */
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{ animation-duration:.001ms !important; animation-iteration-count:1 !important; }
+  html{ scroll-behavior:auto !important; }
+}

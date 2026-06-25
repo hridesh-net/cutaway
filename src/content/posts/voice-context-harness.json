@@ -1,0 +1,149 @@
+{
+  "id": "voice-context-harness",
+  "status": "published",
+  "title": "The Parallel Context Harness: solving speed vs. memory in a real-time voice agent",
+  "subtitle": "Picking a fast, small-context voice model bought low latency — then naive harness engineering gave it all back. Here is the context harness that fixed the tradeoff, built for Rhea at skillbrew.ai.",
+  "category": "AI / ML",
+  "tags": ["voice AI", "latency", "context management", "architecture", "skillbrew", "RAG"],
+  "keywords": ["voice AI latency", "real-time voice agent", "context window management", "LLM harness engineering", "speculative context prefetch", "voice agent architecture", "turn-end detection", "RAG latency", "context injection", "small context window", "skillbrew rhea", "voice interview agent"],
+  "author": { "name": "SkillBrew Engineering", "initials": "SB", "role": "Rhea · Voice Agents" },
+  "publishedAt": "2026-06-24",
+  "readingMins": 12,
+  "dispatch": "003",
+  "nav": { "prevId": "resume-model" },
+
+  "blocks": [
+    { "type": "paragraph", "dropcap": true, "text": "Not long ago I was building a voice AI application. The model at its core was audio-to-audio — fast, purpose-built for real-time voice, and genuinely impressive. I won’t name it, but if you’ve worked with real-time voice models you know the category: extremely low latency, the kind of responsiveness that makes a conversation feel natural rather than robotic." },
+    { "type": "paragraph", "text": "There was a catch. A small context window." },
+
+    { "type": "heading", "level": 2, "text": "The tradeoff nobody warns you about" },
+    { "type": "paragraph", "text": "When you pick a fast model, you’re usually picking it because latency is load-bearing for your product. In voice, latency IS the product. A delay that would be invisible in a chat interface becomes dead silence in a conversation — and dead silence reads as the agent being broken. Users don’t tolerate it the way they tolerate a spinner." },
+    { "type": "paragraph", "text": "So I picked the fast model. And then I hit the problem small context windows create at the application level: the agent can’t hold enough history, session state, or background knowledge to do its job. A voice interview agent — which is what I was building — needs to know who it’s talking to, what role it’s evaluating for, what it has already asked, what signals came up mid-conversation. None of that fits comfortably once the conversation runs more than a few minutes." },
+    { "type": "paragraph", "text": "The standard answer is harness engineering: build a context manager, retrieve what’s relevant before each turn, assemble a well-formed prompt, pass it to the model. I tried that. It made the agent slow — not catastrophically, but adding retrieve-assemble-inject latency on the critical path before every response was enough to turn something real-time into a buffering wheel." },
+    { "type": "callout", "eyebrow": "THE TRADEOFF", "text": "Harness engineering, done naively, can cancel out the latency gains of picking a faster model. I had chosen the fast model precisely to avoid this — and the standard harness was eating the advantage I had bought." },
+
+    { "type": "heading", "level": 2, "text": "The first decent idea: treat context like an observability problem" },
+    { "type": "paragraph", "text": "The mental shift that helped came from distributed systems, not AI engineering. In observability you don’t query your system when something breaks and then wait for the answer — you instrument everything continuously. Traces flow, logs accumulate, metrics update in the background. When you need insight, you’re looking at data that was already collected, already structured, already ready." },
+    { "type": "paragraph", "text": "I applied the same pattern to context. Instead of fetching context on demand before each turn, I built a continuous observer — a context manager that watches everything thrown at the model in real time. Every turn, every exchange, every piece of session state gets traced through it. The observer doesn’t just record; it compresses, tracks salience, and maintains an evolving view of what matters most right now." },
+    { "type": "quote", "eyebrow": "THE MENTAL MODEL", "text": "A cameraman following a marathon runner doesn’t appear at the finish line and ask what happened. They’re there for the whole race — continuously observing, framing, ready to capture the critical moment because they’ve been watching from the start." },
+    { "type": "paragraph", "text": "This solved context creation well: the observer always had a current, compressed picture, with no expensive retrieval triggered mid-conversation. But it only solved half the problem." },
+
+    { "type": "heading", "level": 2, "text": "The part that didn’t get solved: insertion" },
+    { "type": "paragraph", "text": "Creating good context and inserting it cleanly are two different problems. I’d solved the first. The second was harder. The fast model is, by design, always ready to generate — when a turn ends it wants to start immediately. To insert context into that loop cleanly, I had to hit four constraints at once:" },
+    { "type": "deflist", "eyebrow": "FOUR AT ONCE", "title": "The insertion constraints", "items": [
+      { "term": "No glitches", "desc": "Context injected mid-generation corrupts the output — the model hallucinates, stutters, or goes incoherent." },
+      { "term": "No missed context", "desc": "The injection has to land before the model generates, not after." },
+      { "term": "No bad context", "desc": "Whatever gets injected must be correct and relevant. Stale or wrong context is worse than none — the model will use it." },
+      { "term": "Near-zero wait", "desc": "The model can’t sit idle waiting for retrieval and assembly. That defeats the entire point of using a fast model." }
+    ] },
+
+    { "type": "heading", "level": 2, "text": "The first solution I tried (and why it partially broke)" },
+    { "type": "paragraph", "text": "My first attempt was to add a reasoning model to the pipeline. The idea: it observes the conversation — it has the observer’s rolling state — and predicts what context the fast model will need on the NEXT turn, pre-fetches it, and stages it so the fast model never waits. Speculative execution: get ahead of the request so the response is ready by the time it’s asked for. It worked, partially. But it broke in two places I couldn’t engineer around." },
+    { "type": "paragraph", "text": "Cold start. For the first several turns there’s no meaningful history to reason over. The reasoning model predicts from almost nothing — and on the most important turns, the opening of the interview, it consistently staged wrong or irrelevant context. Cold start is exactly where you can’t afford to fail." },
+    { "type": "paragraph", "text": "Wrong predictions on the correctness path. Conversations don’t stay predictable. Candidates ask unexpected questions, go on tangents, reference earlier things the model didn’t weight. When the prediction was wrong, the fast model received incorrect context — and unlike a cache miss (a performance problem), wrong context is a correctness problem. The agent said wrong things or missed context it should have had." },
+    { "type": "callout", "eyebrow": "THE ROOT CAUSE", "text": "Both failures had the same root: I had put prediction on the correctness path. The reasoning model was deciding what got injected, so when it was wrong, the consequences showed up in the output. That is the wrong place for a model that will sometimes be wrong." },
+
+    { "type": "heading", "level": 2, "text": "The reframe that fixed it" },
+    { "type": "paragraph", "text": "There’s a window between when the user stops speaking and when the fast model needs to start generating — the gap created by turn-end detection, typically a second or two of processing margin. During that window the fast model is idle. That idle time is the retrieval window." },
+    { "type": "paragraph", "text": "The shift: do retrieval reactively, against the actual input arriving in that window, and demote the reasoning model to a background role that only pre-warms candidates it predicts might be useful. Cold start disappears — reactive retrieval works on the user’s actual first utterance from turn one; the input itself is the signal. And wrong predictions stop being correctness bugs — the reasoning model no longer decides what gets injected. It pre-stages candidates; the reactive check picks from them against the real input, or ignores them all. A wrong prediction is now a cache miss, not a wrong answer." },
+    { "type": "quote", "eyebrow": "THE INVARIANT", "text": "Prediction belongs in the background. The final call on what the model sees belongs to a reactive check on real input." },
+
+    { "type": "trace" },
+
+    { "type": "heading", "level": 2, "text": "The code" },
+    { "type": "paragraph", "text": "The context plan is written by the predictor and read by the fast path — which never awaits it. A stale plan is acceptable; a blocked fast path is not." },
+    { "type": "code", "lang": "python", "code": "class ContextPlan:\n    \"\"\"Written by predictor. Fast path NEVER awaits it.\"\"\"\n    def __init__(self):\n        self._staged = {}      # candidate_id -> warm context blob\n        self._ranking = []     # predicted-likely order\n        self._version = 0\n\n    def read(self):            # non-blocking; stale plan is acceptable\n        return self._staged, self._ranking\n\n    def update(self, staged, ranking):\n        self._staged, self._ranking = staged, ranking\n        self._version += 1" },
+    { "type": "paragraph", "text": "At the boundary, the decision is made against the REAL input — not what the predictor guessed. If a confident warm candidate matches, inject it and generate. If not, don’t block: emit cover and fold the context into the next turn." },
+    { "type": "code", "lang": "python", "code": "async def on_boundary(real_input):\n    staged, ranking = plan.read()                   # stale-but-present is fine\n    choice = last_mile_match(real_input, staged)    # decision made on REAL input\n    if choice and choice.confidence >= THRESHOLD:\n        inject_into_slot(choice.blob)               # fixed slot, compressed summary\n        return generate()\n    # don't block — emit cover and fold context into next turn\n    emit_backchannel()                              # buys 300-500ms of cover\n    spawn(slow_retrieve_then_fold_next_turn(real_input))\n    return generate()" },
+    { "type": "callout", "eyebrow": "TWO RULES, LEARNED THE HARD WAY", "text": "Fixed slot, consistent format: context goes into a dedicated position with a consistent template — a tight, compressed summary, not raw traces dumped into the stream. The small window means verbose context directly costs answer quality; you’re trading words of context for words of output. And: never inject mid-generation. Whatever it takes to enforce that, enforce it." },
+
+    { "type": "heading", "level": 2, "text": "The backchannel as a designed fallback" },
+    { "type": "paragraph", "text": "Even with pre-staging, some turns won’t have a confident warm candidate within the time budget (roughly 100–150ms past the boundary for voice). The right response isn’t to wait — it’s to emit a natural backchannel (“let me think about that for a second”) that sounds like normal human speech and buys 300–500ms of cover. During that window, slow retrieval runs in the background and folds into the next turn. This is a deliberate design decision, not a last resort: some turns get slightly degraded context in exchange for never blocking generation. In practice the hot tier — the session brief plus recent turns — is enough for most turns." },
+    { "type": "callout", "eyebrow": "ONE METRIC TO TRACK", "text": "Backchannel frequency. If the agent is emitting backchannels constantly, the warm tier is under-sized or the predictor is consistently wrong. High backchannel frequency is a product-health signal that should trigger investigation — and it’s annoying for users, which makes it easy to catch in testing." },
+
+    { "type": "heading", "level": 2, "text": "Cold start: script it, don’t predict it" },
+    { "type": "paragraph", "text": "For structured flows — an interview, an onboarding call, a guided sales qualification — the first several turns are predetermined. There’s nothing to predict because nothing is uncertain yet. Seed the hot tier at session start with a compressed brief (who the user is, what the session is for, the first few steps) and let the deterministic flow controller act as the prefetch oracle for those early turns — it knows exactly what’s coming and can pre-stage before any prediction signal exists. The reasoning model earns its keep only once the conversation diverges from the script and genuine uncertainty appears." },
+
+    { "type": "heading", "level": 2, "text": "What I’d do differently" },
+    { "type": "deflist", "eyebrow": "LESSONS", "title": "If I started again", "items": [
+      { "term": "Stage more, predict less", "desc": "I spent too long improving the predictor’s accuracy before realizing the answer was to reduce how much prediction mattered. Moving it off the correctness path beat any accuracy improvement." },
+      { "term": "Monitor backchannel frequency from day one", "desc": "I treated it as a UX metric and missed that it’s also a diagnostic for harness health. Build the instrumentation early." },
+      { "term": "Don’t over-engineer for text", "desc": "Text output is latency-tolerant in a way voice isn’t. A straightforward synchronous retrieve-then-stream is usually enough; I wasted time carrying voice complexity into a channel that didn’t need it." }
+    ] },
+
+    { "type": "quote", "eyebrow": "THE ONE-LINE VERSION", "text": "Keep the observer. Make the injection decision on real input at the boundary. Pre-stage candidates in the background, but never let the background process decide what gets injected or block generation waiting for it. Inject at the boundary only, into a fixed slot, within a hard time budget, with a backchannel fallback when the budget is missed." },
+    { "type": "paragraph", "text": "The architecture generalizes beyond voice — the injection anchor and latency budget change per modality, but the spine carries over. What doesn’t change: prediction belongs in the background, and the final call on what the model sees belongs to a reactive check on real input." },
+
+    { "type": "refs", "eyebrow": "BUILT FOR", "items": [
+      { "label": "skillbrew.ai", "href": "https://skillbrew.ai", "desc": "Context management architecture for Rhea, a real-time voice interview agent." },
+      { "label": "brudite.com", "href": "https://brudite.com", "desc": "The team behind it." }
+    ] }
+  ],
+
+  "trace": {
+    "metric": { "label": "STAGED", "display": "0", "from": 0, "template": "{v}" },
+    "cameraEnd": { "at": { "x": 950, "y": 330 }, "scale": 0.32 },
+    "scene": {
+      "width": 1900,
+      "height": 660,
+      "nodes": [
+        { "id": "input", "kind": "input", "tag": "INPUT", "label": "VOICE IN", "sub": "audio stream", "x": 60, "y": 385, "w": 150, "h": 110 },
+        { "id": "observer", "kind": "plain", "tag": "CONTINUOUS", "label": "OBSERVER", "sub": "trace · compress · salience", "x": 300, "y": 85, "w": 220, "h": 135 },
+        { "id": "predictor", "kind": "input", "tag": "OFF CRITICAL PATH", "label": "PREDICTOR", "sub": "pre-stages top-K", "x": 600, "y": 95, "w": 210, "h": 120 },
+        { "id": "store", "kind": "accent-xl", "tag": "TIERED STORE", "label": "STORE", "x": 880, "y": 30, "w": 300, "h": 290,
+          "subs": [
+            { "id": "hot", "label": "HOT", "note": "always resident — the session brief" },
+            { "id": "warm", "label": "WARM", "note": "pre-staged · injectable <50ms" },
+            { "id": "cold", "label": "COLD", "note": "slow path only" }
+          ] },
+        { "id": "boundary", "kind": "plain", "tag": "ENDPOINTING", "label": "BOUNDARY", "sub": "turn-end detect", "x": 300, "y": 380, "w": 200, "h": 120 },
+        { "id": "lastmile", "kind": "accent", "tag": "THE KEY PIECE", "label": "LAST-MILE\nCHECK", "sub": "match on REAL input", "x": 1280, "y": 360, "w": 250, "h": 160 },
+        { "id": "fast", "kind": "plain", "tag": "SMALL CONTEXT", "label": "FAST MODEL", "sub": "generates response", "x": 1600, "y": 385, "w": 210, "h": 120 }
+      ],
+      "wires": [
+        { "id": "w1", "from": "input", "to": "observer" },
+        { "id": "w2", "from": "input", "to": "boundary" },
+        { "id": "w3", "from": "observer", "to": "predictor" },
+        { "id": "w4", "from": "predictor", "to": "store" },
+        { "id": "w5", "from": "store", "to": "lastmile" },
+        { "id": "w6", "from": "boundary", "to": "lastmile" },
+        { "id": "w7", "from": "lastmile", "to": "fast" },
+        { "id": "w8", "from": "fast", "to": "observer", "kind": "feedback" }
+      ]
+    },
+    "steps": [
+      { "num": "01", "node": "INPUT / VOICE", "title": "Audio comes in, and latency is the product",
+        "detail": "The responder is a fast, small-context model — chosen because in voice a delay reads as the agent being broken. Everything in this diagram exists to feed it well without slowing it down. The raw audio enters and forks two ways: to the observer, and to the boundary detector.",
+        "camera": { "focus": "input", "scale": 1.0 }, "activeLabel": "VOICE IN",
+        "beats": [ { "fx": "pulse", "node": "input" }, { "fx": "packet", "from": "input", "to": "observer", "color": "req" }, { "fx": "packet", "from": "input", "to": "boundary", "color": "req" } ] },
+      { "num": "02", "node": "CONTINUOUS / OBSERVER", "title": "The cameraman watches the whole race",
+        "detail": "Instead of fetching context on demand, a continuous observer traces everything in real time — compressing and tracking salience as it goes. It maintains a current, optimized view of the conversation so that when the injection decision happens, the data is already there.",
+        "camera": { "focus": "observer", "scale": 0.95 }, "activeLabel": "OBSERVER",
+        "beats": [ { "fx": "pulse", "node": "observer" }, { "fx": "packet", "from": "observer", "to": "predictor", "color": "req" } ] },
+      { "num": "03", "node": "OFF-PATH / PREDICTOR", "title": "A reasoning model pre-stages — in the background",
+        "detail": "The reasoning model reads the observer’s rolling state and pre-stages the top-K context candidates it predicts might be useful. Crucially it runs OFF the critical path: it can never block generation and never makes the final call on what gets injected. A wrong guess here is just a cache miss.",
+        "camera": { "focus": "predictor", "scale": 1.0 }, "activeLabel": "PREDICTOR",
+        "beats": [ { "fx": "pulse", "node": "predictor" }, { "fx": "packet", "from": "predictor", "to": "store", "color": "res" } ] },
+      { "num": "04", "node": "STORE / HOT·WARM·COLD", "title": "Context lives in tiers",
+        "detail": "HOT is always resident in the window — identity, session objective, the last few turns: the session brief, never retrieved. WARM is pre-staged by the predictor, injectable in under 50ms. COLD is the full store, slow path only. It’s a working-set paging system: a wrong prediction is a page fault, and the tiering makes page faults survivable.",
+        "camera": { "focus": "store", "scale": 0.74 }, "activeLabel": "TIERED STORE",
+        "beats": [ { "fx": "pulse", "node": "store" }, { "fx": "metric", "to": 5 } ] },
+      { "num": "05", "node": "ENDPOINTING / BOUNDARY", "title": "The idle window is the retrieval window",
+        "detail": "Between the user going quiet and the model needing to speak, there’s a gap — turn-end detection, a second or two. During it the fast model is idle. That idle time is exactly when retrieval can happen for free. The boundary signal is modality-dependent: endpointing for voice, a debounced idle timer for text, salience events for video.",
+        "camera": { "focus": "boundary", "scale": 1.0 }, "activeLabel": "BOUNDARY",
+        "beats": [ { "fx": "pulse", "node": "boundary" } ] },
+      { "num": "06", "node": "THE KEY PIECE / LAST-MILE", "title": "Decide on the real input, not the guess",
+        "detail": "When the boundary fires, a fast match runs against the ACTUAL input — embedding similarity or trigger terms against ASR partials. It picks one warm candidate from the staged plan, or determines nothing fits. Because the decision is made on real input at the last moment, a wrong prediction degrades to a cache miss instead of a wrong answer.",
+        "camera": { "focus": "lastmile", "scale": 0.82 }, "activeLabel": "LAST-MILE",
+        "beats": [ { "fx": "packet", "from": "store", "to": "lastmile", "color": "hit" }, { "fx": "packet", "from": "boundary", "to": "lastmile", "color": "req" }, { "fx": "pulse", "node": "lastmile" } ] },
+      { "num": "07", "node": "GENERATE / FAST MODEL", "title": "Inject at the boundary, into a fixed slot",
+        "detail": "The chosen context is injected at the boundary only — never mid-generation — into a dedicated slot with a consistent template, as a tight compressed summary. Then the fast model generates. In the small window, verbose context directly costs output quality, so the injection is deliberately terse.",
+        "camera": { "focus": "fast", "scale": 1.0 }, "activeLabel": "FAST MODEL",
+        "beats": [ { "fx": "packet", "from": "lastmile", "to": "fast", "color": "hit" }, { "fx": "pulse", "node": "fast" } ] },
+      { "num": "08", "node": "FALLBACK / CONTINUOUS LOOP", "title": "Miss the budget? Cover, then fold forward",
+        "detail": "If no warm candidate is confident within the budget, the system doesn’t wait — it emits a natural backchannel that buys 300–500ms while slow retrieval runs in the background and folds into the next turn. The observer never stops; every turn feeds back into it. Prediction in the background, the final call on real input.",
+        "camera": { "at": { "x": 950, "y": 330 }, "scale": 0.4 }, "activeLabel": "CONTINUOUS LOOP",
+        "beats": [ { "fx": "wire", "id": "w8" }, { "fx": "pulse", "node": "observer" } ] }
+    ]
+  }
+}
